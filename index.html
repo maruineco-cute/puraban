@@ -339,13 +339,14 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
   }
 
   /* tiny air bubbles, the kind that show up when plastic stays in the oven too long */
-  function bubbleSpots(S, n) {
+  function bubbleSpots(S, n, big) {
     var c = mk(S.w, S.h), g = c.getContext('2d'), d = S.shape.getContext('2d').getImageData(0, 0, S.w, S.h).data, i = 0, tries = 0, x, y, r;
     while (i < n && tries < n * 40) {
-      tries++; x = Math.random() * S.w; y = Math.random() * S.h; r = 2.5 + Math.random() * 5;
+      tries++; x = Math.random() * S.w; y = Math.random() * S.h; r = big ? 8 + Math.random() * 12 : 2.5 + Math.random() * 5;
       if (d[((y | 0) * S.w + (x | 0)) * 4 + 3] < 220) { continue; }
-      g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y, r, Math.PI * 0.85, Math.PI * 1.6); g.stroke();
+      g.fillStyle = big ? 'rgba(150,175,215,.32)' : 'rgba(255,255,255,.16)'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      if (big) { g.strokeStyle = 'rgba(70,95,150,.55)'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.arc(x - r * 0.38, y - r * 0.4, r * 0.2, 0, Math.PI * 2); g.fill(); }
+      g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = big ? 3 : 1.4; g.beginPath(); g.arc(x, y, r, Math.PI * 0.85, Math.PI * 1.6); g.stroke();
       g.strokeStyle = 'rgba(70,90,130,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, r, -Math.PI * 0.2, Math.PI * 0.5); g.stroke();
       i++;
     }
@@ -393,6 +394,7 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     g.drawImage(art, ap, at);
     if (hasFilter) { g.filter = 'none'; }
     if (melt > 0.3) { g.drawImage(bubbleSpots(S, Math.round(4 + 14 * melt)), 0, 0); }
+    if (q.bub) { g.drawImage(bubbleSpots(S, 16, 1), 0, 0); g.drawImage(bubbleSpots(S, 9, 1), 0, 0); }
     g.drawImage(glareLayer(S), 0, 0);
     g.drawImage(rimLayer(S, Math.min(7, 2.6 / f)), 0, 0);
     if (haze > 0.02) { g.globalAlpha = Math.min(1, haze * 1.1); g.drawImage(S0.pre, 0, 0); g.globalAlpha = 1; }
@@ -819,14 +821,16 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       S = items[i];
       ev = q.ev ? q.ev[i] : null; qi = q; S.rel = 1; S.fitK = 1;
       if (q.ev) {
-        qi = { haze: 0, melt: 0, warp: ev === 'warp' ? 0.6 : 0, scale: ev === 'tiny' ? 0.3 : (ev === 'big' ? 1 : 0.7) };
+        qi = { haze: 0, melt: 0, warp: ev === 'warp' ? 0.6 : 0, scale: ev === 'tiny' ? 0.3 : (ev === 'big' ? 1 : (ev === 'warp' ? 0.52 : (ev === 'twin' ? 0.72 : 0.7))), bub: ev === 'bubble' };
         S.fitK = qi.scale;
       }
       S.resF = Math.min(cw / S.w, ch / S.h) * (qi.scale || 1);
       hwFit(S, i, n);
       if (Math.abs(S.hole.r - S.curR) > 0.01) { cutHole(S); S.curR = S.hole.r; }
       S.res = buildPost(S, S.resF, thick, qi);
-      S.warp = qi.warp || 0;
+      S.warp = qi.warp || 0; S.warpV = (q.wv && q.wv[i]) || 0; S.mockR = q.ev ? (ev === 'tiny' ? 0.45 : 1) : 0; S.twin = ev === 'twin'; S.gold = ev === 'gold'; S.rb = ev === 'rainbow';
+      if (S.gold) { goldify(S.res); }
+      if (S.rb) { S.rbWide = rainbowWide(S.res.width, S.res.height); S.fxc = mk(S.res.width, S.res.height); }
       S.shA = softShadow(S.res, 3, 'rgba(45,28,85,.5)', 30);
       S.shB = softShadow(S.res, 12, 'rgba(45,28,85,.34)', 40);
       S.glint = mk(S.res.width, S.res.height);
@@ -836,15 +840,47 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     py = Math.max(q.ev && q.flash ? 140 : 70, (860 - maxT) / 2);
     for (i = 0; i < n; i++) { items[i].resPivot = py; }
   }
+  /* golden board: a warm metallic wash over the finished plastic */
+  function goldify(c) {
+    var w = c.width, h = c.height, g = c.getContext('2d'), im = g.getImageData(0, 0, w, h), p = im.data, k, l, a, r, gg, b, t;
+    var st = [[0, 96, 52, 0], [0.35, 190, 120, 8], [0.62, 247, 190, 38], [0.85, 255, 224, 110], [1, 255, 248, 205]];
+    for (k = 0; k < p.length; k += 4) {
+      if (p[k + 3] === 0) { continue; }
+      l = (0.3 * p[k] + 0.59 * p[k + 1] + 0.11 * p[k + 2]) / 255;
+      l = clamp((l - 0.5) * 1.2 + 0.42, 0, 0.8);
+      for (t = 1; t < st.length - 1 && l > st[t][0]; t++) { }
+      a = (l - st[t - 1][0]) / (st[t][0] - st[t - 1][0]);
+      r = st[t - 1][1] + (st[t][1] - st[t - 1][1]) * a; gg = st[t - 1][2] + (st[t][2] - st[t - 1][2]) * a; b = st[t - 1][3] + (st[t][3] - st[t - 1][3]) * a;
+      p[k] = p[k] * 0.12 + r * 0.88; p[k + 1] = p[k + 1] * 0.12 + gg * 0.88; p[k + 2] = p[k + 2] * 0.12 + b * 0.88;
+    }
+    g.putImageData(im, 0, 0);
+  }
+  /* a wide, repeating rainbow band that slides across the board */
+  function rainbowWide(w, h) {
+    var c = mk(w * 3, h), g = c.getContext('2d'), k, gr, cols = ['#FF8FB8', '#FFC98A', '#FFF59A', '#9EF2B0', '#8FD3FF', '#C3A6FF', '#FF8FB8'];
+    for (k = 0; k < 3; k++) {
+      gr = g.createLinearGradient(k * w, 0, k * w + w, h * 0.6);
+      cols.forEach(function (col, j) { gr.addColorStop(j / (cols.length - 1), col); });
+      g.fillStyle = gr; g.fillRect(k * w, 0, w, h);
+    }
+    return c;
+  }
   /* draws a picture in thin vertical strips so a board that came out too early looks bent */
   function blit(g, img, x, y, S, hx) {
     var w = img.width, h = img.height, wp = S.warp || 0, N = 64, sw, i, u, base, dy, hs;
     if (wp < 0.02) { g.drawImage(img, x, y); return; }
     sw = w / N; base = Math.sin(clamp(hx / w, 0, 1) * Math.PI * 1.7 + 0.6);
+    var hu = clamp(hx / w, 0, 1);
     for (i = 0; i < N; i++) {
       u = (i + 0.5) / N;
-      dy = wp * 75 * (Math.sin(u * Math.PI * 1.7 + 0.6) - base);
-      hs = 1 - 0.3 * wp * Math.sin(u * Math.PI * 2.3);
+      if (S.warpV === 1) {
+        /* pattern B: one side sags and squashes, the other side lifts and stretches, like a board that slid in the heat */
+        dy = wp * 95 * (u - hu) * (u - hu > 0 ? 1 : 0.6);
+        hs = 1 - 0.34 * wp * (0.5 - u) * 1.6;
+      } else {
+        dy = wp * 75 * (Math.sin(u * Math.PI * 1.7 + 0.6) - base);
+        hs = 1 - 0.3 * wp * Math.sin(u * Math.PI * 2.3);
+      }
       g.drawImage(img, sw * i, 0, sw, h, x + sw * i, y + dy + h * (1 - hs) / 2, sw + 0.8, h * hs);
     }
   }
@@ -860,6 +896,16 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     }
     g.save(); g.scale(sx, 1);
     blit(g, S.res, -S.hole.x * f, L - S.hole.y * f, S, S.hole.x * f);
+    if (S.rb && S.fxc) {
+      var rc = S.fxc.getContext('2d'), rw = S.fxc.width, off = (((typeof performance !== 'undefined' ? performance.now() : 0) * 0.05) % rw);
+      rc.globalCompositeOperation = 'source-over'; rc.clearRect(0, 0, rw, S.fxc.height); rc.drawImage(S.rbWide, -off - rw * 0.0, 0);
+      rc.globalCompositeOperation = 'destination-in'; rc.drawImage(S.res, 0, 0);
+      g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.75;
+      blit(g, S.fxc, -S.hole.x * f, L - S.hole.y * f, S, S.hole.x * f);
+      g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.9;
+      blit(g, S.fxc, -S.hole.x * f, L - S.hole.y * f, S, S.hole.x * f);
+      g.restore();
+    }
     if (gp > 0 && gp < 1) {
       var gc = S.glint.getContext('2d'), w = S.glint.width, h = S.glint.height, sum = w + h, a = (gp * 1.5 - 0.25) * sum, b = a + 0.1 * sum;
       gc.globalCompositeOperation = 'source-over'; gc.clearRect(0, 0, w, h);
@@ -892,6 +938,13 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
   }
   /* plate hole -> open jump ring (マルカン) -> swivel snap hook (ナスカン) -> peg. The ring's near side passes in front of the hook's eye and the board, its far side behind them. */
   function drawCharm(g, S, theta, st, dy, gp) {
+    if (S.twin && !st.tw) {
+      var ox = S.resX, tw = S.w * S.resF * (st.mock ? mockM(S) : 1), st2 = {}, kk;
+      for (kk in st) { st2[kk] = st[kk]; } st2.tw = 1;
+      S.resX = ox - tw * 0.26; drawCharm(g, S, theta * 0.8 - 0.05, st2, dy, gp);
+      S.resX = ox + tw * 0.26; drawCharm(g, S, theta * 1.1 + 0.04, st2, dy, gp);
+      S.resX = ox; return;
+    }
     var h = S.hw, py = S.resPivot, C = HW.clasp, peg = !st.mock;
     if (peg) { drawPeg(g, S.resX, py, h.pegR, false); }
     g.save(); g.translate(S.resX, py + dy + st.by); g.rotate(theta);
@@ -900,7 +953,9 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     g.save(); if (h.mir) { g.scale(-1, 1); }
     g.drawImage(C.img, -C.eyeX * h.sc, -h.pegR - C.clawTop * h.sc, C.w * h.sc, C.h * h.sc);
     g.restore(); g.restore();
+    g.save(); if ((st.sy && st.sy !== 1) || st.mock) { var mm = st.mock ? mockM(S) : 1; g.translate(0, S.resL); g.scale(mm, mm * (st.sy || 1)); g.translate(0, -S.resL); }
     plate(g, S, theta, st.cx, gp);
+    g.restore();
     g.save(); g.beginPath(); g.rect(-300, -300, 300, 1400); g.clip();
     g.shadowColor = 'rgba(40,30,80,.38)'; g.shadowBlur = 3; g.shadowOffsetX = 1.5; g.shadowOffsetY = 3;
     ringImg(g, h);
@@ -937,6 +992,40 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       }
     }
   }
+  /* golden boards keep twinkling */
+  function goldSparkles(g, items, introMs, now) {
+    var i, j, S, f, cx, cy, rx, ry, p, a, s1, s2, cols = ['#FFE27A', '#FFFFFF', '#FFC83D'];
+    for (i = 0; i < items.length; i++) {
+      S = items[i]; if (!S.gold || introMs < 1300) { continue; }
+      f = S.resF; cx = S.resX; cy = S.resPivot + S.resL + (S.h / 2 - S.hole.y) * f; rx = S.w * f / 2; ry = S.h * f / 2;
+      for (j = 0; j < 14; j++) {
+        p = (((now || 0) / 1000) * 0.8 + j * 0.31 + i * 0.17) % 1;
+        s1 = Math.sin((i * 17 + j) * 12.9898) * 43758.5453; s1 -= Math.floor(s1);
+        s2 = Math.sin((i * 11 + j) * 78.233) * 12345.678; s2 -= Math.floor(s2);
+        a = Math.sin(p * Math.PI);
+        star(g, cx + (s1 - 0.5) * 2.2 * rx, cy + (s2 - 0.5) * 2.1 * ry, (7 + 12 * s2) * (0.3 + a * 0.9), a, cols[j % 3]);
+      }
+    }
+  }
+  /* rare moment: two strips of yellow police tape sweep across the screen for about three seconds */
+  function tapeShow(g, items, introMs) {
+    var ms = introMs - 1500, any = false, i;
+    for (i = 0; i < items.length; i++) { if (items[i].gold) { any = true; } }
+    if (!any || ms < 0 || ms > 3400 || introMs > 1e8) { return; }
+    function eo(p) { p = clamp(p, 0, 1); return 1 - Math.pow(1 - p, 3); }
+    function band(cy, ang, dir) {
+      var ox = dir * W * 1.5 * (1 - eo(ms / 380)) - dir * W * 1.5 * Math.pow(clamp((ms - 2850) / 550, 0, 1), 2), bh = 86, bw = 1700, txt = 'ゴールデン発生　◆　GOLDEN　◆　', tw, x;
+      g.save(); g.translate(W / 2 + ox, cy); g.rotate(ang);
+      g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 14; g.shadowOffsetY = 6;
+      g.fillStyle = '#FFD600'; g.fillRect(-bw / 2, -bh / 2, bw, bh);
+      g.shadowColor = 'transparent';
+      g.font = '900 46px ' + FONT; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#17120A';
+      tw = g.measureText(txt).width; x = -bw / 2 - ((ms * 0.12 * dir) % tw);
+      for (; x < bw / 2; x += tw) { g.fillText(txt, x, 2); }
+      g.restore();
+    }
+    band(380, -0.30, -1); band(600, 0.34, 1);
+  }
   function rnd(seed) { var s = seed >>> 0; return function () { s = (s + 0x6D2B79F5) >>> 0; var t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   function grainTo(x, seed, n, a, w, h) {
     var R = rnd(seed), i;
@@ -972,6 +1061,7 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     placeCharms0(g, items, rx, ry, rw, rh, col, sw);
     for (i = 0; i < items.length; i++) { items[i].hw = keep[i][0]; items[i].resL = keep[i][1]; }
   }
+  function mockM(S) { return S.mockR ? S.mockR / (S.fitK || 1) : 1; }
   function placeCharms0(g, items, rx, ry, rw, rh, col, sw) {
     var n = items.length, i, S, best = null, c, rows, k, len, wid, kk;
     if (col) {
@@ -979,10 +1069,10 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       var PIT = 0.8, ks = 1.7, ls = [];
       for (i = 0; i < n; i++) {
         S = items[i]; 
-        len = S.resL + (S.h - S.hole.y) * (S.resF / (S.fitK || 1)) + 6; wid = S.w * (S.resF / (S.fitK || 1)) + 24; ls.push(len);
+        len = S.resL + (S.h - S.hole.y) * (S.resF * mockM(S)) + 6; wid = S.w * (S.resF * mockM(S)) * (S.twin ? 1.4 : 1) + 24; ls.push(len);
         ks = Math.min(ks, rw * 0.9 / wid);
       }
-      var ps = [], tot = 0; for (i = 0; i < n; i++) { if (i < n - 1) { ps.push(Math.max(40, (items[i].h - items[i].hole.y) * (items[i].resF / (items[i].fitK || 1)) * 0.9 + items[i].resL - items[i + 1].resL)); tot += ps[i]; } else { tot += ls[i]; } }
+      var ps = [], tot = 0; for (i = 0; i < n; i++) { if (i < n - 1) { ps.push(Math.max(40, (items[i].h - items[i].hole.y) * (items[i].resF * mockM(items[i])) * 0.9 + items[i].resL - items[i + 1].resL)); tot += ps[i]; } else { tot += ls[i]; } }
       ks = Math.min(ks * 0.95, rh * 0.93 / tot);
       var y0 = ry + (rh - tot * ks) / 2, ys = [], yy = y0;
       for (i = 0; i < n; i++) { ys.push(yy); yy += ps[i] * ks * 1; }
@@ -998,7 +1088,7 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       rows = Math.ceil(n / c); kk = 1.5;
       for (i = 0; i < n; i++) {
         S = items[i]; 
-        len = S.resL + (S.h - S.hole.y) * (S.resF / (S.fitK || 1)) + 6; wid = S.w * (S.resF / (S.fitK || 1)) + 24;
+        len = S.resL + (S.h - S.hole.y) * (S.resF * mockM(S)) + 6; wid = S.w * (S.resF * mockM(S)) * (S.twin ? 1.4 : 1) + 24;
         kk = Math.min(kk, (rw / c) * 1.0 / wid, (rh / rows) * 1.06 / len);
       }
       if (!best || kk > best.k * 1.04) { best = { c: c, k: kk }; }
@@ -1008,7 +1098,7 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     for (i = 0; i < n; i++) {
       S = items[i];
       
-      len = S.resL + (S.h - S.hole.y) * (S.resF / (S.fitK || 1)) + 6;
+      len = S.resL + (S.h - S.hole.y) * (S.resF * mockM(S)) + 6;
       var inRow = (Math.floor(i / cols) === rows - 1) ? n - (rows - 1) * cols : cols;
       var cx0 = rx + (i % cols + 0.5) * cw0 + (cols - inRow) * cw0 / 2, cy0 = ry + (Math.floor(i / cols) + 0.5) * ch0;
       var th = (i % 2 ? -0.07 : 0.07) + (sw ? clamp(ths[i] || 0, -0.5, 0.5) : 0);
@@ -1045,11 +1135,6 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       if (!P.top) { g.globalCompositeOperation = 'overlay'; g.globalAlpha = 0.9; g.drawImage(P.hpi, px, py, PW, ph); }
       g.restore();
       if (P.top) { g.save(); g.globalAlpha = 0.9; g.drawImage(P.hpi, px, py, PW, ph); g.restore(); }
-    }
-    if (info) {
-      g.fillStyle = 'rgba(80,55,50,.85)'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-      g.font = '700 30px ' + FONT; g.fillText(info.l1, 360, 908);
-      g.fillStyle = 'rgba(80,55,50,.6)'; g.font = '500 22px ' + FONT; g.fillText(info.l2, 360, 940);
     }
   }
   function drawMock(g, items, info) {
@@ -1109,9 +1194,15 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     for (i = 0; i < n; i++) {
       ms = introMs - i * 160;
       dy = ms < 250 ? -560 : -560 * (1 - bounceOut(clamp((ms - 250) / 1100, 0, 1)));
-      drawCharm(g, items[i], ths[i] || 0, fxState(i, now), dy, (ms - 1350) / 900);
+      var gpv = (ms - 1350) / 900;
+      if (items[i].gold && ms > 3300) { gpv = ((((now || 0) / 1000) + i * 0.7) % 2.6) / 0.9; }
+      var fs = fxState(i, now); if (fs.gp >= 0) { gpv = fs.gp; }
+      drawCharm(g, items[i], ths[i] || 0, fs, dy, gpv);
     }
     sparkles(g, items, introMs);
+    goldSparkles(g, items, introMs, now);
+    drawParts(g, now);
+    tapeShow(g, items, introMs);
     if (info && info.flash) { drawFlash(g, info.flash, introMs); }
     if (info) {
       g.globalAlpha = alpha * smooth((introMs - 1500) / 600);
@@ -1122,12 +1213,47 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     g.restore();
   }
 
+  /* occasional heart / star shower when a charm is tapped */
+  var pts = [];
+  function spawnShower(S, th, kind, now) {
+    var i, w = S.w * S.resF, h = S.h * S.resF, cx = S.resX, cy = S.resPivot + S.resL + (S.h / 2 - S.hole.y) * S.resF;
+    for (i = 0; i < 18; i++) {
+      pts.push({ k: kind, x: cx + (Math.random() - 0.5) * w * 0.9, y: cy + (Math.random() - 0.4) * h * 0.8, vx: (Math.random() - 0.5) * 40, vy: -(35 + Math.random() * 70), r: 11 + Math.random() * 15, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 2.4, ph: Math.random() * 6.28, t0: now + Math.random() * 350, life: 1500 + Math.random() * 1100 });
+    }
+  }
+  function partsAlive(now) { var i; for (i = 0; i < pts.length; i++) { if (now - pts[i].t0 < pts[i].life) { return true; } } return false; }
+  function drawParts(g, now) {
+    var i, p, t, a, sc, r, k;
+    if (!now || !pts.length) { return; }
+    pts = pts.filter(function (q) { return now - q.t0 < q.life; });
+    for (i = 0; i < pts.length; i++) {
+      p = pts[i]; t = (now - p.t0) / 1000; if (t < 0) { continue; }
+      a = Math.min(1, t * 6) * Math.min(1, (p.life / 1000 - t) / 0.6); sc = 0.4 + 0.6 * Math.min(1, t * 5);
+      g.save(); g.globalAlpha = clamp(a, 0, 1); g.translate(p.x + p.vx * t + Math.sin(t * 3 + p.ph) * 9, p.y + p.vy * t); g.rotate(p.rot + p.vr * t); g.scale(sc, sc);
+      r = p.r;
+      if (p.k === 'star') {
+        g.shadowColor = 'rgba(255,225,110,.95)'; g.shadowBlur = 12; g.fillStyle = (i % 3 === 0) ? '#FFFFFF' : '#FFE27A';
+        g.beginPath();
+        for (k = 0; k < 8; k++) { var rr2 = k % 2 ? r * 0.22 : r, an = k * Math.PI / 4 - Math.PI / 2; g.lineTo(Math.cos(an) * rr2, Math.sin(an) * rr2); }
+        g.closePath(); g.fill();
+      } else {
+        var hr = r * 0.78;
+        g.fillStyle = '#FF7FAE'; g.beginPath(); g.moveTo(0, hr * 0.95);
+        g.bezierCurveTo(-hr * 0.25, hr * 0.8, -hr * 1.2, hr * 0.2, -hr * 1.05, -hr * 0.4);
+        g.bezierCurveTo(-hr * 0.95, -hr * 0.98, -hr * 0.2, -hr * 1.0, 0, -hr * 0.4);
+        g.bezierCurveTo(hr * 0.2, -hr * 1.0, hr * 0.95, -hr * 0.98, hr * 1.05, -hr * 0.4);
+        g.bezierCurveTo(hr * 1.2, hr * 0.2, hr * 0.25, hr * 0.8, 0, hr * 0.95);
+        g.closePath(); g.fill();
+              }
+      g.restore();
+    }
+  }
   /* ---------- state ---------- */
   var items = [], mode = 'idle', raf = 0, t0 = 0, dinged = false, ac = null;
   var pulled = false, pullT = 0, pullAt = 0, info = null;
   /* each keychain is a real pendulum: angle ths[i], speed oms[i]. Touching never resets it, it only pushes or drags it. */
   var randomMode = false, mock = 0, fx = [], lastTap = '', ths = [], oms = [], lastT = 0, dragging = false, di = 0, grabA = 0, th0 = 0, moved = 0, downX = 0, downY = 0, lastDragT = 0;
-  function zeroSwing() { var i; ths = []; oms = []; fx = []; for (i = 0; i < items.length; i++) { ths.push(0); oms.push(0); fx.push(null); } }
+  function zeroSwing() { var i; pts = []; ths = []; oms = []; fx = []; for (i = 0; i < items.length; i++) { ths.push(0); oms.push(0); fx.push(null); } }
   function physics(now) {
     var dt = lastT ? Math.min(0.04, (now - lastT) / 1000) : 0.016, n, h, i, j, k;
     lastT = now;
@@ -1140,19 +1266,22 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     }
   }
   function easeIO(p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
-  var FXD = { spin: 1300, wobble: 1700, bounce: 1500 };
+  var FXD = { spin: 1300, wobble: 1700, bounce: 1500, shine: 1000, pururn: 1500, nod: 1400 };
   function fxState(i, now) {
-    var f = fx[i], p, r = { cx: 1, by: 0 };
+    var f = fx[i], p, r = { cx: 1, by: 0, sy: 1, gp: -1 };
     if (!f || !now) { return r; }
     p = (now - f.t0) / FXD[f.type];
     if (p >= 1) { fx[i] = null; return r; }
     if (p < 0) { p = 0; }
     if (f.type === 'spin') { r.cx = Math.cos(2 * Math.PI * easeIO(p)); }
+    else if (f.type === 'shine') { r.gp = p; }
+    else if (f.type === 'pururn') { r.sy = 1 + 0.17 * Math.sin(15 * p) * Math.pow(1 - p, 1.3); r.cx = 1 - 0.07 * Math.sin(15 * p) * Math.pow(1 - p, 1.3); }
+    else if (f.type === 'nod') { r.sy = Math.cos(0.8 * Math.sin(2 * Math.PI * p) * (1 - 0.35 * p)); r.gp = clamp((p - 0.1) / 0.7, 0, 1); }
     else if (f.type === 'wobble') { r.cx = Math.cos(0.95 * Math.sin(11 * p) * Math.pow(1 - p, 1.4)); }
     else { r.by = -90 * Math.exp(-3.2 * p) * Math.abs(Math.sin(11 * p)); }
     return r;
   }
-  function fxActive(now) { var i; for (i = 0; i < fx.length; i++) { if (fx[i] && now - fx[i].t0 < FXD[fx[i].type]) { return true; } } return false; }
+  function fxActive(now) { var i; if (partsAlive(now)) { return true; } for (i = 0; i < fx.length; i++) { if (fx[i] && now - fx[i].t0 < FXD[fx[i].type]) { return true; } } return false; }
   function settled(now) {
     var i;
     if (dragging || fxActive(now) || now - pullAt < 3400) { return false; }
@@ -1202,19 +1331,22 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
     var i;
     pulled = true; pullT = T; pullAt = now; lastTap = ''; mock = 0;
     if (randomMode) {
-      var evs = [], r, kinds = [], NAME = { warp: 'ゆがみ', tiny: 'ちび', big: 'そのまま', none: 'ふつう' }, TXT = { tiny: '小さくなりすぎました', warp: '歪みが発生しました', big: 'そのままのサイズで出てきました' }, k2, pct = { none: 36, warp: 36, tiny: 14, big: 95 };
+      var evs = [], r, kinds = [], NAME = { warp: 'ゆがみ', tiny: 'ちび', big: 'そのまま', none: 'ふつう', gold: 'ゴールデン', rainbow: 'にじ', bubble: 'きほう', twin: 'ぶんしん' }, TXT = { gold: 'ゴールデン化しました', twin: '分身してズレて重なりました', rainbow: '虹色に輝いています', bubble: '気泡が入ってしまいました', tiny: '小さくなりすぎました', warp: '歪みが発生しました', big: 'そのままのサイズで出てきました' }, k2, pct = { none: 36, warp: 36, tiny: 14, big: 95, gold: 36, rainbow: 36, bubble: 36, twin: 36 }, wv = [];
       for (i = 0; i < items.length; i++) {
-        r = Math.random(); evs.push(r < 0.5 ? null : (r < 0.7 ? 'warp' : (r < 0.85 ? 'tiny' : 'big')));
+        r = Math.random();
+        evs.push(r < 0.40 ? null : (r < 0.55 ? 'warp' : (r < 0.67 ? 'tiny' : (r < 0.77 ? 'big' : (r < 0.85 ? 'twin' : (r < 0.90 ? 'gold' : 'rainbow'))))));
+        wv.push(Math.random() < 0.5 ? 0 : 1);
       }
-      ['tiny', 'warp', 'big'].forEach(function (e) { if (evs.indexOf(e) >= 0) { kinds.push(TXT[e]); } });
-      buildResult(items, { ev: evs, flash: kinds.length > 0 });
+      ['gold', 'rainbow', 'twin', 'tiny', 'warp', 'big'].forEach(function (e) { if (evs.indexOf(e) >= 0) { kinds.push(TXT[e]); } });
+      buildResult(items, { ev: evs, wv: wv, flash: kinds.length > 0 });
       var vt = Math.round(T / 1000 * 15), mm = Math.floor(vt / 60), ss = vt % 60, tm = '焼き時間 ' + (mm ? mm + '分' : '') + ss + '秒';
       if (items.length === 1) {
         k2 = evs[0] || 'none';
-        info = { l1: { none: 'ふつうの焼き上がり', warp: 'うっかり熱でゆがみました', tiny: '縮みすぎてミニサイズに!', big: 'ほとんど縮まずに出てきました' }[k2], l2: tm + '　大きさ ' + pct[k2] + '%' };
+        info = { l1: { none: 'ふつうの焼き上がり', warp: 'うっかり熱でゆがみました', tiny: '縮みすぎてミニサイズに!', big: 'ほとんど縮まずに出てきました', gold: '奇跡のゴールデン焼き上がり!', twin: 'なぜか2つに分身しました!', rainbow: '虹色に光る焼き上がり!', bubble: '気泡だらけになりました' }[k2], l2: tm + '　大きさ ' + pct[k2] + '%' };
       } else {
         info = { l1: evs.map(function (e, j) { return (j + 1) + ':' + NAME[e || 'none']; }).join('　'), l2: tm };
       }
+      info.l1m = items.length === 1 ? ((evs[0] && evs[0] !== 'big') ? info.l1 : '') : evs.map(function (e, j) { return (e && e !== 'big') ? (j + 1) + ':' + NAME[e] : ''; }).filter(function (x) { return x; }).join('　');
       info.flash = kinds.join('　　◆　　');
       zeroSwing();
       for (i = 0; i < items.length; i++) { ths[i] = 0.2 * (i % 2 ? -1 : 1); }
@@ -1245,7 +1377,7 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
       raf = requestAnimationFrame(loop);
     } else if (mode === 'result') {
       physics(now);
-      var live = info && info.flash && !mock;
+      var live = ((info && info.flash) || items.some(function (S) { return S.gold || S.rb; })) && !mock;
       if (settled(now) && now - pullAt > 4300) {
         zeroSwing();
         if (!live) { drawResult(ctx, items, ths, 1, info, 1e9, null); return; }
@@ -1397,9 +1529,10 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid var(--accent); o
   function release(e) {
     if (!dragging) return;
     if (moved < 8) {
-      var side = pAngle(e, di).x < items[di].resX ? -1 : 1, now = performance.now(), opts = ['spin', 'swing', 'bounce', 'wobble', 'loop'], ty;
+      var side = pAngle(e, di).x < items[di].resX ? -1 : 1, now = performance.now(), opts = ['spin', 'swing', 'bounce', 'wobble', 'loop', 'shine', 'pururn', 'nod'], ty;
       if (!lastTap) { ty = 'spin'; } else { do { ty = opts[Math.floor(Math.random() * opts.length)]; } while (ty === lastTap); }
       lastTap = ty;
+      if (!mock && Math.random() < 0.1) { spawnShower(items[di], ths[di], Math.random() < 0.5 ? 'star' : 'heart', now); }
       if (ty === 'swing') { oms[di] += side * 2.6; }
       else if (ty === 'loop') { oms[di] += side * 9.5; }
       else { fx[di] = { type: ty, t0: now }; oms[di] += side * 0.8; }
